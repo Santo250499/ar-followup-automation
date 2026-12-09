@@ -1,0 +1,16 @@
+# Local Postgres for the demo. Synthetic data only.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ar_demo
+      POSTGRES_PASSWORD: ar_demo      # local demo only — never reuse
+      POSTGRES_DB: ar_demo
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./db/init-test-db.sql:/docker-entrypoint-initdb.d/10-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ar_demo"]
+      interval: 2s
+      retries: 20

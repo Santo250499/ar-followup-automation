@@ -1,0 +1,8 @@
+# Runtime
+pandas>=2.2
+psycopg[binary]>=3.2
+streamlit>=1.50       # uses width="stretch"
+altair>=5.3
+anthropic>=0.40        # optional: only used when ANTHROPIC_API_KEY is set
+# Dev
+pytest>=8.0

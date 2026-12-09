@@ -120,7 +120,7 @@ footer{max-width:1180px;margin:10px auto 40px;padding:0 20px;color:var(--text-3)
   <div class="grid two" style="margin-top:14px">
     <div class="card">
       <h2>Open AR by age</h2>
-      <div class="muted">Balance outstanding, by days since the claim was submitted</div>
+      <div class="muted">Balance outstanding, by days since the date of service</div>
       <div class="chart" id="chart-aging"></div>
       <button class="toggle" data-table="aging">Show as table</button>
       <div id="table-aging" hidden></div>
@@ -146,7 +146,7 @@ footer{max-width:1180px;margin:10px auto 40px;padding:0 20px;color:var(--text-3)
 <section class="tab" id="tab-worklist">
   <div class="card">
     <h2>Today's priority worklist</h2>
-    <p class="muted" style="margin-top:0">Ranked by follow-up score. Bar colors show where the points came from: <span style="color:#257de0">■</span> age <span style="color:#f47230">■</span> balance <span style="color:#00b894">■</span> deadline <span style="color:#6a4ce2">■</span> denial type. Claims worked in the last 3 days are snoozed.</p>
+    <p class="muted" style="margin-top:0">Ranked by follow-up score. Bar colors show where the points came from: <span style="color:#257de0">■</span> age <span style="color:#f47230">■</span> balance <span style="color:#00b894">■</span> deadline <span style="color:#6a4ce2">■</span> denial type. Claims worked in the last 7 days are snoozed (−10).</p>
     <div class="filters">
       <label>Payer<select id="f-payer"><option value="">All payers</option></select></label>
       <label>Status<select id="f-status"><option value="">All statuses</option></select></label>
@@ -172,27 +172,28 @@ footer{max-width:1180px;margin:10px auto 40px;padding:0 20px;color:var(--text-3)
     <p class="muted" style="margin-top:0">Press run to watch one cycle. In the full version this runs on a schedule against PostgreSQL; here it replays on the synthetic data in your browser.</p>
     <div class="flow" id="flow">
       <div class="card step" data-s="0"><h3>Ingest</h3><div class="muted">Load claims (837) and remittances (ERA/835) into Postgres in one transaction.</div></div>
-      <div class="card step" data-s="1"><h3>Validate</h3><div class="muted">DB rules: a claim can't be "paid" without a payment line; 835 lines must balance.</div></div>
+      <div class="card step" data-s="1"><h3>Prepare</h3><div class="muted">A view works out each claim's open balance, age and governing deadline as of one date.</div></div>
       <div class="card step" data-s="2"><h3>Analyse (SQL)</h3><div class="muted">Days in AR, aging buckets, denial rate by payer, top denial reasons.</div></div>
-      <div class="card step" data-s="3"><h3>Score</h3><div class="muted">0–100 per claim from age, balance, deadline and denial type. Every point is explainable.</div></div>
+      <div class="card step" data-s="3"><h3>Score</h3><div class="muted">0–100 per claim: age 25, balance 25, deadline 30, denial/status 20, −10 if worked this week.</div></div>
       <div class="card step" data-s="4"><h3>Suggest</h3><div class="muted">LLM picks from 11 fixed actions and drafts a call script. No patient identifiers are sent; rules are the fallback.</div></div>
-      <div class="card step" data-s="5"><h3>Deliver</h3><div class="muted">Ranked worklist in the dashboard. Biller logs the call; logged claims are snoozed.</div></div>
+      <div class="card step" data-s="5"><h3>Deliver</h3><div class="muted">Ranked worklist in the dashboard. Biller logs the call; logged claims are snoozed for 7 days.</div></div>
     </div>
     <div style="display:flex;gap:10px;margin:14px 0 10px"><button class="btn" id="run">▶ Run nightly job</button><button class="btn ghost" id="toWork">Open the worklist</button></div>
     <div class="log" id="log" aria-live="polite">$ ready. press "Run nightly job"</div>
   </div>
   <div class="grid two" style="margin-top:14px">
     <div class="card"><h3>Example SQL — days in AR</h3>
-<pre>-- Open balance ÷ average daily charges (last 90 days)
-WITH ar AS (
-  SELECT sum(balance) AS open_ar FROM ar.v_open_claims
-), charges AS (
-  SELECT sum(billed_amount) / 90.0 AS per_day
-  FROM ar.claims
-  WHERE submitted_on &gt;= :as_of - INTERVAL '90 days'
+<pre>-- sql/days_in_ar.sql: open AR ÷ average daily NET charges, trailing 90 days by date of service
+WITH snap AS (SELECT as_of_date FROM ar.ar_snapshot),
+open_ar AS (SELECT SUM(balance) AS open_ar FROM ar.v_open_claims),
+charges AS (
+  SELECT SUM(c.expected_amount) / 90.0 AS avg_daily_net_charges
+  FROM ar.claims c CROSS JOIN snap
+  WHERE c.date_of_service &gt;  snap.as_of_date - 90
+    AND c.date_of_service &lt;= snap.as_of_date
 )
-SELECT round(open_ar / per_day, 1) AS days_in_ar
-FROM ar, charges;</pre></div>
+SELECT ROUND(o.open_ar / NULLIF(ch.avg_daily_net_charges, 0), 1) AS days_in_ar
+FROM open_ar o CROSS JOIN charges ch;</pre></div>
     <div class="card"><h3>Guardrails on the AI step</h3>
       <ul class="muted" style="padding-left:18px;margin:6px 0">
         <li>The model only sees payer, codes, dates and amounts — never names or member IDs.</li>
@@ -217,22 +218,23 @@ FROM ar, charges;</pre></div>
       <ul class="muted" style="padding-left:18px">
         <li>All data is synthetic. Scoring weights are a starting point and would be tuned with a real team's outcomes.</li>
         <li>This web page is a static replica of the dashboard so it can run anywhere; the full version runs on PostgreSQL + Streamlit.</li>
+        <li>The ERA/835 payment detail on partly paid claims comes from a separate payment-tracking add-on that isn't in the public repository yet.</li>
       </ul>
     </div>
     <div class="card">
       <h2>Tech stack</h2>
       <dl class="kv">
-        <dt>Database</dt><dd>PostgreSQL (schema, views, triggers, constraint checks at COMMIT)</dd>
-        <dt>Analytics</dt><dd>SQL — aging, days in AR, denial rates, 835 balancing</dd>
+        <dt>Database</dt><dd>PostgreSQL 16: schema <code>ar</code>, <code>v_open_claims</code> view, stored scores, LLM cache and audit</dd>
+        <dt>Analytics</dt><dd>SQL: KPIs, days in AR, aging buckets, first-pass denial rate by payer, top denial reasons, worklist</dd>
         <dt>Pipeline</dt><dd>Python, deterministic synthetic data generator, CLI</dd>
-        <dt>Scoring</dt><dd>Transparent weighted formula, recent-touch snooze</dd>
+        <dt>Scoring</dt><dd>Plain weighted sum (age 25, balance 25, deadline 30, denial/status 20, −10 snooze); every factor stores its reason</dd>
         <dt>AI</dt><dd>Claude API, fixed action list, hallucination guard, rules fallback</dd>
-        <dt>UI</dt><dd>Streamlit dashboard (4 tabs) · this web demo</dd>
+        <dt>UI</dt><dd>Streamlit + Altair dashboard (4 tabs) · this web demo</dd>
         <dt>Quality</dt><dd>pytest — SQL results cross-checked against independent Python calculations</dd>
       </dl>
       <h2 style="margin-top:16px">My role</h2>
       <p>I designed the workflow from a biller's point of view, defined the data model and payment rules (including feedback from a medical biller on capturing full ERA payment detail), set the scoring logic, and built and tested the pipeline using an AI coding assistant as a pair programmer.</p>
-      <p class="muted">Md Tanvir Mannan · <a href="https://ntsailab.com" rel="noopener">NTS AI LAB</a></p>
+      <p class="muted">Md Tanvir Mannan · <a href="https://ntsailab.com" target="_blank" rel="noopener">NTS AI LAB</a> · <a href="https://github.com/Santo250499/ar-followup-automation" target="_blank" rel="noopener">Source on GitHub</a></p>
     </div>
   </div>
 </section>
@@ -254,27 +256,27 @@ const money = n => (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { 
 const money2 = n => (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const PAYERS = [
-  { name: "Medicare (demo)", type: "Medicare", filing: 365, appeal: 120, denial: .08, w: 30, pr: .2 },
-  { name: "Medicaid (demo)", type: "Medicaid", filing: 180, appeal: 90, denial: .14, w: 14, pr: .02 },
-  { name: "BlueRidge Health", type: "Commercial", filing: 90, appeal: 180, denial: .11, w: 16, pr: .15 },
-  { name: "Summit Mutual", type: "Commercial", filing: 120, appeal: 180, denial: .17, w: 12, pr: .15 },
-  { name: "Evergreen Care Plan", type: "Commercial", filing: 180, appeal: 90, denial: .09, w: 10, pr: .12 },
-  { name: "Pinnacle Advantage", type: "Medicare Advantage", filing: 120, appeal: 60, denial: .21, w: 12, pr: .1 },
-  { name: "StateFund Workers Comp", type: "Workers Comp", filing: 180, appeal: 90, denial: .12, w: 6, pr: 0 },
+  { name: "Medicare (demo)", type: "Medicare", filing: 365, appeal: 120, denial: .08, w: 30, pr: .2, avg: 21 },
+  { name: "Medicaid (demo)", type: "Medicaid", filing: 180, appeal: 90, denial: .14, w: 14, pr: .02, avg: 38 },
+  { name: "BlueRidge Health", type: "Commercial", filing: 90, appeal: 180, denial: .11, w: 16, pr: .15, avg: 26 },
+  { name: "Summit Mutual", type: "Commercial", filing: 120, appeal: 180, denial: .17, w: 12, pr: .15, avg: 33 },
+  { name: "Evergreen Care Plan", type: "Commercial", filing: 180, appeal: 90, denial: .09, w: 10, pr: .12, avg: 24 },
+  { name: "Pinnacle Advantage", type: "Medicare Advantage", filing: 120, appeal: 60, denial: .21, w: 12, pr: .1, avg: 35 },
+  { name: "StateFund Workers Comp", type: "Workers Comp", filing: 180, appeal: 90, denial: .12, w: 6, pr: 0, avg: 45 },
 ];
 const DENIALS = [
-  { code: "CO-16", label: "Missing / invalid claim info", cat: "fixable", w: 18 },
-  { code: "CO-197", label: "No prior authorization", cat: "auth", w: 14 },
-  { code: "CO-27", label: "Coverage terminated", cat: "eligibility", w: 10 },
-  { code: "CO-50", label: "Not medically necessary", cat: "clinical", w: 12 },
-  { code: "CO-4", label: "Modifier inconsistent with procedure", cat: "fixable", w: 13 },
+  { code: "CO-16", label: "Missing / invalid claim info", cat: "coding", fix: true, w: 18 },
+  { code: "CO-197", label: "No prior authorization", cat: "authorization", w: 14 },
+  { code: "CO-27", label: "Coverage terminated", cat: "eligibility", fix: true, w: 10 },
+  { code: "CO-50", label: "Not medically necessary", cat: "documentation", w: 12 },
+  { code: "CO-4", label: "Modifier inconsistent with procedure", cat: "coding", fix: true, w: 13 },
   { code: "CO-18", label: "Duplicate claim", cat: "duplicate", w: 9 },
-  { code: "CO-22", label: "Coordination of benefits", cat: "eligibility", w: 11 },
-  { code: "CO-29", label: "Timely filing limit expired", cat: "timely", w: 5 },
-  { code: "CO-11", label: "Diagnosis inconsistent with procedure", cat: "fixable", w: 8 },
+  { code: "CO-22", label: "Coordination of benefits", cat: "coordination_of_benefits", fix: true, w: 11 },
+  { code: "CO-29", label: "Timely filing limit expired", cat: "timely_filing", w: 5 },
+  { code: "CO-11", label: "Diagnosis inconsistent with procedure", cat: "coding", fix: true, w: 8 },
 ];
 const CPTS = [["99213", 135], ["99214", 195], ["99215", 265], ["93000", 60], ["80053", 48], ["71046", 95], ["97110", 72], ["20610", 180], ["45378", 980], ["73721", 1150], ["29881", 4200], ["27447", 18500]];
-const STATUSES = [["Submitted — no response", 40], ["Denied", 30], ["Partially paid", 15], ["Pending info request", 15]];
+const STATUSES = [["No response", 40], ["Denied", 30], ["Partially paid", 15], ["In process", 15]];
 
 const claims = [];
 for (let i = 0; i < 500; i++) {
@@ -282,17 +284,20 @@ for (let i = 0; i < 500; i++) {
   const [cpt, base] = pick(CPTS);
   const units = cpt.startsWith("97") ? 1 + Math.floor(rnd() * 4) : 1;
   const billed = Math.round(base * units * (0.9 + rnd() * 0.4) * 100) / 100;
-  const age = Math.max(3, Math.round(Math.pow(rnd(), 1.6) * 200));
-  const submitted = addDays(AS_OF, -age);
+  const sinceSubmit = Math.max(3, Math.round(Math.pow(rnd(), 1.6) * 200));
+  const submitted = addDays(AS_OF, -sinceSubmit);
   const dos = addDays(submitted, -(2 + Math.floor(rnd() * 12)));
+  const age = Math.round((AS_OF - dos) / DAY);
   let status = wpick(STATUSES);
   let denial = null, balance = billed, payments = [], deadlineType, deadline;
   if (status === "Denied") {
     denial = wpick(DENIALS.map(d => [d, d.w]));
     const deniedOn = addDays(submitted, 14 + Math.floor(rnd() * 25));
     deadline = addDays(deniedOn > AS_OF ? AS_OF : deniedOn, payer.appeal); deadlineType = "Appeal";
-  } else {
+  } else if (status === "No response") {
     deadline = addDays(dos, payer.filing); deadlineType = "Timely filing";
+  } else {
+    deadline = null; deadlineType = "None";
   }
   if (status === "Partially paid") {
     const contract = billed * (0.55 + rnd() * 0.15);
@@ -302,6 +307,7 @@ for (let i = 0; i < 500; i++) {
     const co = Math.round((billed - allowed) * 100) / 100;
     const payDate = addDays(submitted, 18 + Math.floor(rnd() * 20));
     const method = rnd() < .8 ? "EFT" : "Check";
+    deadline = addDays(payDate > AS_OF ? AS_OF : payDate, payer.appeal); deadlineType = "Appeal";
     payments.push({
       date: payDate > AS_OF ? AS_OF : payDate, by: payer.name + " (primary)", method,
       trace: (method === "EFT" ? "EFT" : "CHK") + (100000 + Math.floor(rnd() * 899999)),
@@ -312,60 +318,73 @@ for (let i = 0; i < 500; i++) {
     // underpayment: expected = contract allowed - pr
     balance = Math.round((contract - allowed) * 100) / 100;
   }
-  const lastTouch = rnd() < .25 ? Math.floor(rnd() * 3) : (rnd() < .5 ? null : 3 + Math.floor(rnd() * 40));
+  const lastTouch = rnd() < .25 ? Math.floor(rnd() * 7) : (rnd() < .5 ? null : 7 + Math.floor(rnd() * 40));
   claims.push({
     id: "CLM-" + (240001 + i), patient: "PT-" + String(Math.floor(rnd() * 9000) + 1000), payer, cpt, units, billed, balance,
-    status, denial, age, submitted, dos, deadline, deadlineType, daysLeft: Math.round((deadline - AS_OF) / DAY), payments, lastTouch,
+    status, denial, age, sinceSubmit, submitted, dos, deadline, deadlineType, daysLeft: deadline ? Math.round((deadline - AS_OF) / DAY) : null, payments, lastTouch,
     provider: pick(["Dr. A. Rahman (demo)", "Dr. L. Chen (demo)", "Dr. S. Patel (demo)", "Dr. M. Okafor (demo)"]),
   });
 }
 // closed history for denial-rate stats
 const history = PAYERS.map(p => { const n = Math.round(1500 * p.w / 100); let den = 0; for (let k = 0; k < n; k++) if (rnd() < p.denial) den++; return { payer: p, n, den }; });
 
-// ---------- scoring ----------
-const CAT_PTS = { fixable: 15, auth: 12, eligibility: 10, duplicate: 6, clinical: 9, timely: 3 };
+// ---------- scoring: same rules as src/ar_demo/scoring.py ----------
+// Score = age (25) + amount (25) + deadline urgency (30) + denial/status (20)
+//         - 10 if worked in the last 7 days, clamped to 0-100.
+const W = { age: 25, amount: 25, deadline: 30, denial: 20 }, SNOOZE_DAYS = 7, SNOOZE_PTS = 10;
+const DENIAL_CATEGORY_VALUE = { eligibility: .90, coding: .90, coordination_of_benefits: .80, documentation: .75, authorization: .70, timely_filing: .30, duplicate: .20, non_covered: .15 };
 function score(c) {
-  const age = Math.min(c.age / 120, 1) * 30;
-  const bal = Math.max(0, Math.min(1, (Math.log10(Math.max(c.balance, 1)) - 1.5) / (Math.log10(20000) - 1.5))) * 25;
-  let dl; const d = c.daysLeft;
-  if (d < 0) dl = 0; else if (d <= 14) dl = 30; else if (d <= 30) dl = 24; else if (d <= 60) dl = 15; else if (d <= 90) dl = 8; else dl = 3;
-  const den = c.denial ? CAT_PTS[c.denial.cat] : (c.status === "Partially paid" ? 10 : c.status === "Pending info request" ? 9 : 6);
-  const snooze = c.lastTouch !== null && c.lastTouch < 3 ? -15 : 0;
-  const total = Math.max(0, Math.min(100, Math.round(age + bal + dl + den + snooze)));
+  const age = Math.min(Math.max(c.age, 0) / 180, 1) * W.age;
+  const bal = (c.balance <= 50 ? 0 : Math.min(Math.log(c.balance / 50) / Math.log(25000 / 50), 1)) * W.amount;
+  let dv; const d = c.daysLeft;
+  if (d === null) dv = 0; else if (d < 0) dv = 0.5; else if (d <= 14) dv = 1; else if (d >= 90) dv = 0; else dv = 1 - (d - 14) / (90 - 14);
+  const dl = dv * W.deadline;
+  let nv;
+  if (c.denial) nv = DENIAL_CATEGORY_VALUE[c.denial.cat] ?? .5;
+  else if (c.status === "Partially paid") nv = .60;
+  else if (c.status === "No response") nv = c.sinceSubmit >= 30 ? .50 : .20;
+  else nv = c.sinceSubmit > c.payer.avg ? .40 : .15;
+  const den = nv * W.denial;
+  const snooze = c.lastTouch !== null && c.lastTouch < SNOOZE_DAYS ? -SNOOZE_PTS : 0;
+  const r2 = x => Math.round(x * 100) / 100;  // factor points rounded like scoring.py
+  const total = Math.max(0, Math.min(100, Math.round((r2(age) + r2(bal) + r2(dl) + r2(den) + snooze) * 10) / 10));
   return { age, bal, dl, den, snooze, total };
 }
 function band(s, c) {
-  if (c.daysLeft < 0) return { name: "Review", cls: "b-warning", icon: "⚠" };
-  if (s >= 70) return { name: "Critical", cls: "b-critical", icon: "▲" };
-  if (s >= 55) return { name: "High", cls: "b-serious", icon: "●" };
-  if (s >= 40) return { name: "Medium", cls: "b-warning", icon: "◆" };
+  if (c.daysLeft !== null && c.daysLeft < 0) return { name: "Review", cls: "b-warning", icon: "⚠" };
+  if (s >= 65) return { name: "Critical", cls: "b-critical", icon: "▲" };
+  if (s >= 50) return { name: "High", cls: "b-serious", icon: "●" };
+  if (s >= 35) return { name: "Medium", cls: "b-warning", icon: "◆" };
   return { name: "Low", cls: "b-good", icon: "▼" };
 }
 function action(c) {
-  if (c.daysLeft < 0) return "Send to write-off review";
+  // Rules fallback, using the 11 allowed actions from src/ar_demo/llm.py
+  if (c.daysLeft !== null && c.daysLeft < 0) return "Write-off review";
   if (c.denial) {
     switch (c.denial.code) {
-      case "CO-16": case "CO-4": case "CO-11": return "Correct and resubmit claim";
+      case "CO-16": case "CO-4": case "CO-11": return "Submit corrected claim";
       case "CO-197": return "Request retro authorization";
-      case "CO-27": case "CO-22": return "Verify eligibility / COB";
-      case "CO-50": return "File appeal with medical records";
-      case "CO-18": return "Check original claim status";
-      case "CO-29": return "Appeal with proof of timely filing";
+      case "CO-27": return "Verify eligibility and rebill";
+      case "CO-22": return "Confirm COB and rebill";
+      case "CO-50": return "File appeal";
+      case "CO-18": return "Check claim status";
+      case "CO-29": return "Write-off review";
     }
   }
   if (c.status === "Partially paid") return "Dispute underpayment";
-  if (c.status === "Pending info request") return "Send requested records";
-  return c.age > 30 ? "Call payer for claim status" : "Check status on payer portal";
+  if (c.status === "No response") return c.sinceSubmit >= 30 ? "Resubmit claim" : "Check claim status";
+  return "Check claim status";
 }
 claims.forEach(c => { c.s = score(c); c.band = band(c.s.total, c); c.action = action(c); });
 claims.sort((a, b) => b.s.total - a.s.total || b.balance - a.balance);
 claims.forEach((c, i) => c.rank = i + 1);
+window.__arDemo = claims;  // for automated checks
 
 // ---------- KPIs ----------
 const openAR = claims.reduce((s, c) => s + c.balance, 0);
-const recent = claims.filter(c => c.age <= 90).reduce((s, c) => s + c.billed, 0) / 90;
+const recent = claims.filter(c => c.age <= 90).reduce((s, c) => s + c.billed, 0) / 90;  // trailing 90 days by date of service
 const over90 = claims.filter(c => c.age > 90).reduce((s, c) => s + c.balance, 0);
-const urgent = claims.filter(c => c.daysLeft >= 0 && c.daysLeft <= 14).length;
+const urgent = claims.filter(c => c.daysLeft !== null && c.daysLeft >= 0 && c.daysLeft <= 14).length;
 const totN = history.reduce((s, h) => s + h.n, 0) + claims.length;
 const totDen = history.reduce((s, h) => s + h.den, 0) + claims.filter(c => c.denial).length;
 const kpis = [
@@ -374,7 +393,7 @@ const kpis = [
   ["AR over 90 days", (over90 / openAR * 100).toFixed(1) + "%", money(over90)],
   ["Denial rate", (totDen / totN * 100).toFixed(1) + "%", totN.toLocaleString() + " adjudicated claims"],
   ["Deadline ≤ 14 days", urgent, "claims to work this week"],
-  ["Critical priority", claims.filter(c => c.band.name === "Critical").length, "score 70+"],
+  ["Critical priority", claims.filter(c => c.band.name === "Critical").length, "score 65+"],
 ];
 document.getElementById("kpis").innerHTML = kpis.map(k => `<div class="card kpi"><div class="label">${k[0]}</div><div class="value">${k[1]}</div><div class="sub">${k[2]}</div></div>`).join("");
 
@@ -418,7 +437,7 @@ function barChart(el, rows, { horizontal = false, fmt = money, unit = "" } = {})
 }
 function tableHTML(head, rows) { return `<table style="margin-top:8px"><thead><tr>${head.map((h, i) => `<th class="${i ? "num" : ""}">${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td class="${i ? "num" : ""}">${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`; }
 
-const buckets = [["0–30", 0, 30], ["31–60", 31, 60], ["61–90", 61, 90], ["91–120", 91, 120], ["120+", 121, 1e9]].map(([k, a, b]) => {
+const buckets = [["0–30", 0, 30], ["31–60", 31, 60], ["61–90", 61, 90], ["91–120", 91, 120], ["121–180", 121, 180], ["180+", 181, 1e9]].map(([k, a, b]) => {
   const cs = claims.filter(c => c.age >= a && c.age <= b); return { k, v: cs.reduce((s, c) => s + c.balance, 0), extra: cs.length + " claims" };
 });
 barChart("chart-aging", buckets);
@@ -441,6 +460,7 @@ PAYERS.forEach(p => fP.insertAdjacentHTML("beforeend", `<option>${p.name}</optio
 STATUSES.forEach(s => fS.insertAdjacentHTML("beforeend", `<option>${s[0]}</option>`));
 function dlBadge(c) {
   const d = c.daysLeft;
+  if (d === null) return `<span class="muted">none</span>`;
   if (d < 0) return `<span class="badge b-warning">⚠ passed</span>`;
   const cls = d <= 14 ? "b-critical" : d <= 30 ? "b-serious" : d <= 60 ? "b-warning" : "b-good";
   return `<span class="badge ${cls}">${d}d</span> <span class="muted">${c.deadlineType === "Appeal" ? "appeal" : "filing"}</span>`;
@@ -452,7 +472,7 @@ function renderWorklist() {
   document.querySelector("#worklist tbody").innerHTML = rows.slice(0, 200).map(c => {
     const s = c.s, parts = [s.age, s.bal, s.dl, s.den];
     return `<tr class="click" data-id="${c.id}"><td>${c.rank}</td><td><b>${c.id}</b><br><span class="muted">CPT ${c.cpt}</span></td><td>${c.payer.name}</td><td>${c.status}${c.denial ? `<br><span class="muted">${c.denial.code}</span>` : ""}</td><td class="num">${c.age}</td><td class="num">${money(c.balance)}</td><td>${dlBadge(c)}</td>
-    <td><div style="display:flex;align-items:center;gap:8px"><b style="min-width:22px">${s.total}</b><div class="scorebar" title="age ${s.age.toFixed(0)} · balance ${s.bal.toFixed(0)} · deadline ${s.dl} · denial ${s.den}${s.snooze ? " · snoozed −15" : ""}">${parts.map((p, i) => `<span style="width:${p}%;background:${SEG[i]};margin-right:1px"></span>`).join("")}</div></div><span class="badge ${c.band.cls}" style="margin-top:4px">${c.band.icon} ${c.band.name}</span>${s.snooze ? ` <span class="muted">snoozed</span>` : ""}</td>
+    <td><div style="display:flex;align-items:center;gap:8px"><b style="min-width:30px">${Math.round(s.total)}</b><div class="scorebar" title="age ${s.age.toFixed(0)} · balance ${s.bal.toFixed(0)} · deadline ${s.dl.toFixed(0)} · denial ${s.den.toFixed(0)}${s.snooze ? " · snoozed −10" : ""}">${parts.map((p, i) => `<span style="width:${p}%;background:${SEG[i]};margin-right:1px"></span>`).join("")}</div></div><span class="badge ${c.band.cls}" style="margin-top:4px">${c.band.icon} ${c.band.name}</span>${s.snooze ? ` <span class="muted">snoozed</span>` : ""}</td>
     <td>${c.action}</td></tr>`;
   }).join("") || `<tr><td colspan="9" class="empty">No claims match these filters.</td></tr>`;
 }
@@ -464,38 +484,38 @@ document.querySelector("#worklist tbody").addEventListener("click", e => { const
 function script(c) {
   const lines = [`Hi, this is [your name] calling from [practice] about a claim for provider ${c.provider.replace(" (demo)", "")}.`,
     `Claim ${c.id}, date of service ${fmtD(c.dos)}, CPT ${c.cpt}, billed ${money2(c.billed)}.`];
-  if (c.denial) lines.push(`It was denied with ${c.denial.code} (${c.denial.label.toLowerCase()}). Can you confirm exactly what is needed to reprocess it?`, `What is the ${c.deadlineType.toLowerCase()} deadline on your side? I have ${fmtD(c.deadline)}.`);
+  if (c.denial) lines.push(`It was denied with ${c.denial.code} (${c.denial.label.toLowerCase()}). Can you confirm exactly what is needed to reprocess it?`, `What is the appeal deadline on your side? I have ${fmtD(c.deadline)}.`);
   else if (c.status === "Partially paid") lines.push(`You paid ${money2(c.payments[0].paid)} on an allowed amount of ${money2(c.payments[0].allowed)}, which is below our contracted rate. I'd like to open a payment dispute / reprocessing request.`);
-  else if (c.status === "Pending info request") lines.push(`We received a request for more information. Can you confirm which documents are outstanding and the fax or portal to send them to?`);
+  else if (c.status === "In process") lines.push(`It has been in process for ${c.sinceSubmit} days. Can you confirm whether anything is missing and when it will be decided?`);
   else lines.push(`We haven't received a response since ${fmtD(c.submitted)}. Can you confirm the claim is on file and give me its current status?`);
   lines.push(`Could I get a call reference number and your name, please?`);
   return lines.join("\n\n");
 }
 function showDetail(id) {
   const c = claims.find(x => x.id === id), s = c.s;
-  const rows = [["Claim age", s.age, 30, `${c.age} days since submission`], ["Balance", s.bal, 25, `${money2(c.balance)} outstanding (log-scaled)`], ["Deadline", s.dl, 30, c.daysLeft < 0 ? "deadline passed" : `${c.daysLeft} days to ${c.deadlineType.toLowerCase()} limit`], ["Denial / status type", s.den, 15, c.denial ? `${c.denial.code} — ${c.denial.cat}` : c.status]];
+  const rows = [["Claim age", s.age, 25, `${c.age} days since date of service (max at 180)`], ["Balance", s.bal, 25, `${money2(c.balance)} open (log scale, $50 to $25k)`], ["Deadline urgency", s.dl, 30, c.daysLeft === null ? "no filing/appeal clock running" : c.daysLeft < 0 ? "deadline passed: half points, needs a decision" : `${c.daysLeft} days to ${c.deadlineType.toLowerCase()} limit`], ["Denial / status", s.den, 20, c.denial ? `${c.denial.code}, ${c.denial.cat.replaceAll("_", " ")}${c.denial.fix ? ", correctable" : ""}` : c.status]];
   const pay = c.payments.length ? `<div class="tablewrap" style="max-height:none"><table><thead><tr><th>Payment date</th><th>Paid by</th><th>Method / trace #</th><th class="num">Billed</th><th class="num">Allowed</th><th class="num">CO adj.</th><th class="num">Patient resp.</th><th class="num">Paid</th></tr></thead><tbody>${c.payments.map(p => `<tr><td>${fmtD(p.date)}</td><td>${p.by}</td><td>${p.method} · ${p.trace}</td><td class="num">${money2(p.billed)}</td><td class="num">${money2(p.allowed)}</td><td class="num">${money2(p.co)}</td><td class="num">${money2(p.pr)}</td><td class="num"><b>${money2(p.paid)}</b></td></tr><tr><td colspan="8" class="muted">ICN ${p.icn} · codes ${p.codes} · ${p.file} · balances: billed = paid + CO + PR ✓</td></tr>`).join("")}</tbody></table></div><p class="muted">Underpayment still owed by payer: <b>${money2(c.balance)}</b></p>` : `<p class="muted">No payments posted yet. When an ERA/835 arrives, its lines are stored here and the database checks they balance before the claim can be marked paid.</p>`;
   document.getElementById("detail").innerHTML = `
   <div class="card"><div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:start">
     <div><div class="eyebrow">Rank #${c.rank} of ${claims.length}</div><h2 style="font-size:22px">${c.id}</h2><div class="muted">${c.payer.name} · ${c.status}${c.denial ? " · " + c.denial.code + " " + c.denial.label : ""}</div></div>
-    <div style="text-align:right"><div style="font-size:34px;font-weight:700">${s.total}<span class="muted" style="font-size:14px"> / 100</span></div><span class="badge ${c.band.cls}">${c.band.icon} ${c.band.name}</span></div></div></div>
+    <div style="text-align:right"><div style="font-size:34px;font-weight:700">${Math.round(s.total)}<span class="muted" style="font-size:14px"> / 100</span></div><span class="badge ${c.band.cls}">${c.band.icon} ${c.band.name}</span></div></div></div>
   <div class="grid two" style="margin-top:14px">
     <div class="card breakdown"><h3>Why this score</h3><p class="muted" style="margin-top:0">Every point traces back to a field on the claim.</p>
       ${rows.map(r => `<div class="row"><div>${r[0]}<div class="muted" style="font-size:11.5px">${r[3]}</div></div><div class="track"><div class="fill" style="width:${r[1] / r[2] * 100}%"></div></div><div class="num" style="text-align:right">${r[1].toFixed(0)} / ${r[2]}</div></div>`).join("")}
-      ${s.snooze ? `<div class="row"><div>Recently worked<div class="muted" style="font-size:11.5px">touched ${c.lastTouch}d ago</div></div><div class="track"><div class="fill neg" style="width:100%"></div></div><div style="text-align:right">−15</div></div>` : ""}
+      ${s.snooze ? `<div class="row"><div>Recently worked<div class="muted" style="font-size:11.5px">worked ${c.lastTouch}d ago: snoozed</div></div><div class="track"><div class="fill neg" style="width:100%"></div></div><div style="text-align:right">−10</div></div>` : ""}
     </div>
     <div class="card"><h3>Claim facts</h3><dl class="kv" style="margin-top:8px">
-      <dt>Patient (demo ID)</dt><dd>${c.patient}</dd><dt>Provider</dt><dd>${c.provider}</dd><dt>Date of service</dt><dd>${fmtD(c.dos)}</dd><dt>Submitted</dt><dd>${fmtD(c.submitted)}</dd>
+      <dt>Patient (demo ID)</dt><dd>${c.patient}</dd><dt>Provider</dt><dd>${c.provider}</dd><dt>Date of service</dt><dd>${fmtD(c.dos)}</dd><dt>Submitted</dt><dd>${fmtD(c.submitted)} (${c.sinceSubmit} days ago)</dd>
       <dt>CPT × units</dt><dd>${c.cpt} × ${c.units}</dd><dt>Billed</dt><dd>${money2(c.billed)}</dd><dt>Balance</dt><dd>${money2(c.balance)}</dd>
-      <dt>${c.deadlineType} limit</dt><dd>${fmtD(c.deadline)} ${dlBadge(c)}</dd><dt>Last worked</dt><dd>${c.lastTouch === null ? "never" : c.lastTouch + " days ago"}</dd></dl></div>
+      <dt>${c.deadlineType === "None" ? "Deadline" : c.deadlineType + " limit"}</dt><dd>${c.deadline ? fmtD(c.deadline) + " " : ""}${dlBadge(c)}</dd><dt>Last worked</dt><dd>${c.lastTouch === null ? "never" : c.lastTouch + " days ago"}</dd></dl></div>
   </div>
   <div class="card" style="margin-top:14px"><h3>ERA / 835 payment detail</h3>${pay}</div>
   <div class="grid two" style="margin-top:14px">
     <div class="card"><h3>Suggested next action</h3><p style="font-size:17px;font-weight:600;margin:6px 0">${c.action}</p><p class="muted">Chosen from a fixed list of 11 allowed actions. In this static demo the rules engine picks it; in the full version an LLM picks it and the rules are the fallback.</p>
-      <button class="btn ghost" id="logcall">Log call &amp; snooze 3 days</button> <span class="muted" id="logged"></span></div>
+      <button class="btn ghost" id="logcall">Log call &amp; snooze 7 days</button> <span class="muted" id="logged"></span></div>
     <div class="card"><h3>Payer-call script</h3><div class="script">${script(c)}</div></div>
   </div>`;
-  document.getElementById("logcall").onclick = () => { c.lastTouch = 0; c.s = score(c); c.band = band(c.s.total, c); document.getElementById("logged").textContent = `Logged. New score ${c.s.total} — it drops down the worklist until it's due again.`; claims.sort((a, b) => b.s.total - a.s.total || b.balance - a.balance); claims.forEach((x, i) => x.rank = i + 1); renderWorklist(); };
+  document.getElementById("logcall").onclick = () => { c.lastTouch = 0; c.s = score(c); c.band = band(c.s.total, c); document.getElementById("logged").textContent = `Logged. New score ${Math.round(c.s.total)}: it drops down the worklist for 7 days.`; claims.sort((a, b) => b.s.total - a.s.total || b.balance - a.balance); claims.forEach((x, i) => x.rank = i + 1); renderWorklist(); };
 }
 
 // ---------- tabs ----------
@@ -512,11 +532,11 @@ const logEl = document.getElementById("log");
 const den = claims.filter(c => c.denial).length, pp = claims.filter(c => c.payments.length);
 const steps = [
   [`[02:00:01] ingest   loading claims batch (837) ... ${claims.length} open claims`, `[02:00:03] ingest   loading remittances (835) ... ${pp.length} payment lines`, `[02:00:04] ingest   COMMIT ok`],
-  [`[02:00:04] validate paid claims without payment line ... 0`, `[02:00:05] validate 835 balance check (billed = paid + CO + PR + OA) ... ${pp.length}/${pp.length} ✓`],
+  [`[02:00:04] prepare  v_open_claims: balance, age, governing deadline ... ${claims.length} rows`, `[02:00:05] prepare  claims with a deadline in 14 days: ${urgent}`],
   [`[02:00:06] sql      open AR = ${money(openAR)}`, `[02:00:06] sql      days in AR = ${(openAR / recent).toFixed(1)}`, `[02:00:07] sql      AR > 90 days = ${(over90 / openAR * 100).toFixed(1)}%`, `[02:00:07] sql      ${den} denied claims, top reason ${rs[0].k}`],
-  [`[02:00:08] score    scored ${claims.length} claims`, `[02:00:08] score    critical=${claims.filter(c => c.band.name === "Critical").length} high=${claims.filter(c => c.band.name === "High").length} snoozed=${claims.filter(c => c.s.snooze).length}`],
-  [`[02:00:09] suggest  top 25 claims → LLM (de-identified payload)`, `[02:00:12] suggest  25/25 actions in allowed list, 0 unknown $ amounts`, `[02:00:12] suggest  fallback rules used: 0`],
-  [`[02:00:13] deliver  worklist published to dashboard`, `[02:00:13] deliver  #1 ${claims[0].id} score ${claims[0].s.total} → ${claims[0].action}`, `[02:00:13] done ✓  total 12.4s`],
+  [`[02:00:08] score    scored ${claims.length} claims (score v1)`, `[02:00:08] score    critical=${claims.filter(c => c.band.name === "Critical").length} high=${claims.filter(c => c.band.name === "High").length} snoozed=${claims.filter(c => c.s.snooze).length}`],
+  [`[02:00:09] suggest  top claims → LLM (no patient or member IDs)`, `[02:00:12] suggest  action in allowed list ✓, no invented $ amounts ✓`, `[02:00:12] suggest  no API key or failed check → rules fallback`],
+  [`[02:00:13] deliver  worklist published to dashboard`, `[02:00:13] deliver  #1 ${claims[0].id} score ${Math.round(claims[0].s.total)} → ${claims[0].action}`, `[02:00:13] done ✓  total 12.4s`],
 ];
 document.getElementById("run").onclick = async (ev) => {
   ev.target.disabled = true; logEl.textContent = "$ ar-demo run --as-of 2026-11-01\n";
