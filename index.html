@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AR Follow-up Automation — Live Demo | NTS AI LAB</title>
+<meta name="description" content="Personal demo by Md Tanvir Mannan: an AR follow-up automation for medical billing — SQL analytics, explainable claim priority scoring, ERA/835 payment detail and AI-assisted next actions. Synthetic data only.">
+<style>
+:root{
+  color-scheme: light;
+  --bg:#f6f7f9; --surface:#ffffff; --surface-2:#f0f2f5; --border:#e2e5ea;
+  --text:#191919; --text-2:#5f6670; --text-3:#8a919b;
+  --accent:#257de0; --accent-soft:#e8f1fc;
+  --s-critical:#c62828; --s-serious:#e65100; --s-warning:#a66f00; --s-good:#2e7d32;
+  --s-critical-bg:#fdecec; --s-serious-bg:#fff0e5; --s-warning-bg:#fff6dc; --s-good-bg:#e9f5ea;
+  --grid:#eceef1;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    color-scheme: dark;
+    --bg:#121417; --surface:#1b1e22; --surface-2:#23272c; --border:#30353c;
+    --text:#efefef; --text-2:#a5abb3; --text-3:#7d838b;
+    --accent:#338ced; --accent-soft:#1d2c3f;
+    --s-critical:#ef6b6b; --s-serious:#f39250; --s-warning:#e0b040; --s-good:#5cc46a;
+    --s-critical-bg:#3a1d1d; --s-serious-bg:#3a2617; --s-warning-bg:#362d14; --s-good-bg:#1b3320;
+    --grid:#2a2e34;
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text)}
+a{color:var(--accent)}
+.banner{background:#191919;color:#fff;text-align:center;font-size:12.5px;padding:6px 12px;letter-spacing:.02em}
+.banner b{color:#ffcf5c}
+header.hero{max-width:1180px;margin:0 auto;padding:28px 20px 8px}
+.eyebrow{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+h1{font-size:30px;line-height:1.2;margin:6px 0 8px}
+.lede{color:var(--text-2);max-width:780px;margin:0}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
+.chip{font-size:12px;padding:3px 10px;border:1px solid var(--border);border-radius:999px;background:var(--surface);color:var(--text-2)}
+nav.tabs{max-width:1180px;margin:18px auto 0;padding:0 20px;display:flex;gap:4px;border-bottom:1px solid var(--border);overflow-x:auto}
+nav.tabs button{appearance:none;border:0;background:none;padding:10px 14px;font:inherit;font-weight:600;color:var(--text-2);cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap}
+nav.tabs button[aria-selected="true"]{color:var(--text);border-bottom-color:var(--accent)}
+main{max-width:1180px;margin:0 auto;padding:20px}
+section.tab{display:none} section.tab.active{display:block}
+.grid{display:grid;gap:14px}
+.kpis{grid-template-columns:repeat(auto-fit,minmax(165px,1fr))}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px}
+.kpi .label{font-size:12.5px;color:var(--text-2)}
+.kpi .value{font-size:26px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums}
+.kpi .sub{font-size:12px;color:var(--text-3)}
+.two{grid-template-columns:1fr 1fr} @media(max-width:860px){.two{grid-template-columns:1fr}}
+h2{font-size:18px;margin:0 0 4px} h3{font-size:15px;margin:0 0 2px}
+.muted{color:var(--text-2);font-size:13px}
+.chart{position:relative;margin-top:10px}
+.chart svg{width:100%;max-width:640px;height:auto;display:block;overflow:visible}
+.tip{position:absolute;pointer-events:none;background:var(--text);color:var(--surface);font-size:12px;padding:6px 8px;border-radius:6px;white-space:nowrap;opacity:0;transform:translate(-50%,-110%);transition:opacity .1s}
+.toggle{font-size:12px;color:var(--accent);background:none;border:0;cursor:pointer;padding:0;margin-top:8px}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+th{font-size:12px;color:var(--text-2);font-weight:600;background:var(--surface-2);position:sticky;top:0}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+tbody tr.click{cursor:pointer} tbody tr.click:hover{background:var(--accent-soft)}
+.tablewrap{max-height:560px;overflow:auto;border:1px solid var(--border);border-radius:10px}
+.badge{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.b-critical{color:var(--s-critical);background:var(--s-critical-bg)}
+.b-serious{color:var(--s-serious);background:var(--s-serious-bg)}
+.b-warning{color:var(--s-warning);background:var(--s-warning-bg)}
+.b-good{color:var(--s-good);background:var(--s-good-bg)}
+.filters{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:12px}
+.filters label{font-size:12px;color:var(--text-2);display:flex;flex-direction:column;gap:3px}
+select,input[type=search]{font:inherit;font-size:13.5px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text)}
+.btn{font:inherit;font-weight:600;font-size:13.5px;padding:8px 14px;border-radius:8px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer}
+.btn.ghost{background:transparent;color:var(--accent)}
+.scorebar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--surface-2);min-width:90px}
+.scorebar span{display:block;height:100%}
+.kv{display:grid;grid-template-columns:150px 1fr;gap:4px 12px;font-size:13.5px}
+.kv dt{color:var(--text-2)} .kv dd{margin:0}
+pre{font-family:var(--mono);font-size:12.5px;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:12px;overflow:auto;white-space:pre-wrap}
+.script{white-space:pre-wrap;font-size:13.5px;background:var(--surface-2);border-left:3px solid var(--accent);padding:12px 14px;border-radius:6px}
+.breakdown .row{display:grid;grid-template-columns:150px 1fr 64px;gap:10px;align-items:center;font-size:13px;margin:6px 0}
+.breakdown .track{height:10px;background:var(--surface-2);border-radius:5px;overflow:hidden}
+.breakdown .fill{height:100%;background:var(--accent);border-radius:5px}
+.breakdown .neg{background:var(--s-critical)}
+.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;counter-reset:step}
+.step{position:relative;padding:14px 14px 14px 52px}
+.step::before{counter-increment:step;content:counter(step);position:absolute;left:14px;top:14px;width:26px;height:26px;border-radius:50%;background:var(--accent);color:#fff;font-weight:700;font-size:13px;display:grid;place-items:center}
+.step.running{outline:2px solid var(--accent)}
+.step.done::before{content:"✓";background:var(--s-good)}
+.log{font-family:var(--mono);font-size:12.5px;background:#0f1114;color:#c9f1d0;border-radius:10px;padding:12px;height:230px;overflow:auto;white-space:pre-wrap}
+.empty{color:var(--text-3);padding:30px;text-align:center}
+footer{max-width:1180px;margin:10px auto 40px;padding:0 20px;color:var(--text-3);font-size:12.5px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+</head>
+<body>
+<div class="banner"><b>PERSONAL DEMO — SYNTHETIC DATA ONLY.</b> No real patients, payers or PHI. All names and numbers are generated in your browser.</div>
+
+<header class="hero">
+  <div class="eyebrow">NTS AI LAB · Automation case study</div>
+  <h1>AR follow-up automation for a medical billing team</h1>
+  <p class="lede">Every night this pipeline loads open insurance claims, measures AR health with SQL, scores each claim 0–100 on how urgently it needs follow-up, and gives the biller a ranked worklist with a suggested next action and a payer-call script. Click any claim to see exactly why it ranks where it does.</p>
+  <div class="chips">
+    <span class="chip">PostgreSQL</span><span class="chip">SQL analytics</span><span class="chip">Python</span><span class="chip">Explainable scoring</span><span class="chip">LLM with guardrails</span><span class="chip">ERA / 835 payments</span><span class="chip">Streamlit</span><span class="chip">Automated tests</span>
+  </div>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button role="tab" aria-selected="true" data-tab="overview">Overview</button>
+  <button role="tab" aria-selected="false" data-tab="worklist">Priority worklist</button>
+  <button role="tab" aria-selected="false" data-tab="detail">Claim detail</button>
+  <button role="tab" aria-selected="false" data-tab="pipeline">How the automation works</button>
+  <button role="tab" aria-selected="false" data-tab="about">Stack &amp; my role</button>
+</nav>
+
+<main>
+<!-- OVERVIEW -->
+<section class="tab active" id="tab-overview">
+  <div class="grid kpis" id="kpis"></div>
+  <div class="grid two" style="margin-top:14px">
+    <div class="card">
+      <h2>Open AR by age</h2>
+      <div class="muted">Balance outstanding, by days since the claim was submitted</div>
+      <div class="chart" id="chart-aging"></div>
+      <button class="toggle" data-table="aging">Show as table</button>
+      <div id="table-aging" hidden></div>
+    </div>
+    <div class="card">
+      <h2>Denial rate by payer</h2>
+      <div class="muted">Share of adjudicated claims denied (open + closed history)</div>
+      <div class="chart" id="chart-denial"></div>
+      <button class="toggle" data-table="denial">Show as table</button>
+      <div id="table-denial" hidden></div>
+    </div>
+  </div>
+  <div class="card" style="margin-top:14px">
+    <h2>Top denial reasons by dollars at risk</h2>
+    <div class="muted">Open denied balance grouped by CARC-style reason code</div>
+    <div class="chart" id="chart-reasons"></div>
+    <button class="toggle" data-table="reasons">Show as table</button>
+    <div id="table-reasons" hidden></div>
+  </div>
+</section>
+
+<!-- WORKLIST -->
+<section class="tab" id="tab-worklist">
+  <div class="card">
+    <h2>Today's priority worklist</h2>
+    <p class="muted" style="margin-top:0">Ranked by follow-up score. Bar colors show where the points came from: <span style="color:#257de0">■</span> age <span style="color:#f47230">■</span> balance <span style="color:#00b894">■</span> deadline <span style="color:#6a4ce2">■</span> denial type. Claims worked in the last 3 days are snoozed.</p>
+    <div class="filters">
+      <label>Payer<select id="f-payer"><option value="">All payers</option></select></label>
+      <label>Status<select id="f-status"><option value="">All statuses</option></select></label>
+      <label>Priority<select id="f-band"><option value="">All</option><option>Critical</option><option>High</option><option>Medium</option><option>Low</option></select></label>
+      <label>Search<input type="search" id="f-q" placeholder="Claim # or CPT"></label>
+      <span class="muted" id="f-count"></span>
+    </div>
+    <div class="tablewrap"><table id="worklist"><thead><tr>
+      <th>#</th><th>Claim</th><th>Payer</th><th>Status</th><th class="num">Age (d)</th><th class="num">Balance</th><th>Deadline</th><th>Score</th><th>Suggested action</th>
+    </tr></thead><tbody></tbody></table></div>
+  </div>
+</section>
+
+<!-- DETAIL -->
+<section class="tab" id="tab-detail">
+  <div id="detail"><div class="card empty">Pick a claim from the worklist to see its score breakdown, payment detail and call script.</div></div>
+</section>
+
+<!-- PIPELINE -->
+<section class="tab" id="tab-pipeline">
+  <div class="card">
+    <h2>The nightly automation</h2>
+    <p class="muted" style="margin-top:0">Press run to watch one cycle. In the full version this runs on a schedule against PostgreSQL; here it replays on the synthetic data in your browser.</p>
+    <div class="flow" id="flow">
+      <div class="card step" data-s="0"><h3>Ingest</h3><div class="muted">Load claims (837) and remittances (ERA/835) into Postgres in one transaction.</div></div>
+      <div class="card step" data-s="1"><h3>Validate</h3><div class="muted">DB rules: a claim can't be "paid" without a payment line; 835 lines must balance.</div></div>
+      <div class="card step" data-s="2"><h3>Analyse (SQL)</h3><div class="muted">Days in AR, aging buckets, denial rate by payer, top denial reasons.</div></div>
+      <div class="card step" data-s="3"><h3>Score</h3><div class="muted">0–100 per claim from age, balance, deadline and denial type. Every point is explainable.</div></div>
+      <div class="card step" data-s="4"><h3>Suggest</h3><div class="muted">LLM picks from 11 fixed actions and drafts a call script. No patient identifiers are sent; rules are the fallback.</div></div>
+      <div class="card step" data-s="5"><h3>Deliver</h3><div class="muted">Ranked worklist in the dashboard. Biller logs the call; logged claims are snoozed.</div></div>
+    </div>
+    <div style="display:flex;gap:10px;margin:14px 0 10px"><button class="btn" id="run">▶ Run nightly job</button><button class="btn ghost" id="toWork">Open the worklist</button></div>
+    <div class="log" id="log" aria-live="polite">$ ready. press "Run nightly job"</div>
+  </div>
+  <div class="grid two" style="margin-top:14px">
+    <div class="card"><h3>Example SQL — days in AR</h3>
+<pre>-- Open balance ÷ average daily charges (last 90 days)
+WITH ar AS (
+  SELECT sum(balance) AS open_ar FROM ar.v_open_claims
+), charges AS (
+  SELECT sum(billed_amount) / 90.0 AS per_day
+  FROM ar.claims
+  WHERE submitted_on &gt;= :as_of - INTERVAL '90 days'
+)
+SELECT round(open_ar / per_day, 1) AS days_in_ar
+FROM ar, charges;</pre></div>
+    <div class="card"><h3>Guardrails on the AI step</h3>
+      <ul class="muted" style="padding-left:18px;margin:6px 0">
+        <li>The model only sees payer, codes, dates and amounts — never names or member IDs.</li>
+        <li>It must choose one of 11 allowed actions; anything else is rejected.</li>
+        <li>A check rejects any dollar amount in the script that isn't on the claim.</li>
+        <li>If there's no API key or a check fails, rule-based suggestions are used.</li>
+        <li>Nothing is sent to a payer automatically — a human makes every call.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ABOUT -->
+<section class="tab" id="tab-about">
+  <div class="grid two">
+    <div class="card">
+      <h2>The problem</h2>
+      <p>Billing teams have hundreds of unpaid claims and limited hours. Working them oldest-first misses claims that are about to pass a filing or appeal deadline, and high-value denials that are easy to fix. Money is lost to timely-filing write-offs.</p>
+      <h2>What the automation does</h2>
+      <p>It turns the AR backlog into a short, ranked list every morning, explains why each claim is on it, and prepares the next step — so the biller spends time on calls, not on sorting spreadsheets.</p>
+      <h2>Limits (stated honestly)</h2>
+      <ul class="muted" style="padding-left:18px">
+        <li>All data is synthetic. Scoring weights are a starting point and would be tuned with a real team's outcomes.</li>
+        <li>This web page is a static replica of the dashboard so it can run anywhere; the full version runs on PostgreSQL + Streamlit.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h2>Tech stack</h2>
+      <dl class="kv">
+        <dt>Database</dt><dd>PostgreSQL (schema, views, triggers, constraint checks at COMMIT)</dd>
+        <dt>Analytics</dt><dd>SQL — aging, days in AR, denial rates, 835 balancing</dd>
+        <dt>Pipeline</dt><dd>Python, deterministic synthetic data generator, CLI</dd>
+        <dt>Scoring</dt><dd>Transparent weighted formula, recent-touch snooze</dd>
+        <dt>AI</dt><dd>Claude API, fixed action list, hallucination guard, rules fallback</dd>
+        <dt>UI</dt><dd>Streamlit dashboard (4 tabs) · this web demo</dd>
+        <dt>Quality</dt><dd>pytest — SQL results cross-checked against independent Python calculations</dd>
+      </dl>
+      <h2 style="margin-top:16px">My role</h2>
+      <p>I designed the workflow from a biller's point of view, defined the data model and payment rules (including feedback from a medical biller on capturing full ERA payment detail), set the scoring logic, and built and tested the pipeline using an AI coding assistant as a pair programmer.</p>
+      <p class="muted">Md Tanvir Mannan · <a href="https://ntsailab.com" rel="noopener">NTS AI LAB</a></p>
+    </div>
+  </div>
+</section>
+</main>
+<footer>Personal portfolio demo. Synthetic data generated with a fixed seed so every visitor sees the same numbers. As-of date: 1 Nov 2026.</footer>
+
+<script>
+(() => {
+// ---------- deterministic synthetic data ----------
+let seed = 42;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const pick = a => a[Math.floor(rnd() * a.length)];
+const wpick = (items) => { const tot = items.reduce((s, i) => s + i[1], 0); let r = rnd() * tot; for (const i of items) { if ((r -= i[1]) <= 0) return i[0]; } return items[0][0]; };
+const AS_OF = new Date(Date.UTC(2026, 10, 1));
+const DAY = 864e5;
+const addDays = (d, n) => new Date(d.getTime() + n * DAY);
+const fmtD = d => d.toISOString().slice(0, 10);
+const money = n => (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: 0 });
+const money2 = n => (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+const PAYERS = [
+  { name: "Medicare (demo)", type: "Medicare", filing: 365, appeal: 120, denial: .08, w: 30, pr: .2 },
+  { name: "Medicaid (demo)", type: "Medicaid", filing: 180, appeal: 90, denial: .14, w: 14, pr: .02 },
+  { name: "BlueRidge Health", type: "Commercial", filing: 90, appeal: 180, denial: .11, w: 16, pr: .15 },
+  { name: "Summit Mutual", type: "Commercial", filing: 120, appeal: 180, denial: .17, w: 12, pr: .15 },
+  { name: "Evergreen Care Plan", type: "Commercial", filing: 180, appeal: 90, denial: .09, w: 10, pr: .12 },
+  { name: "Pinnacle Advantage", type: "Medicare Advantage", filing: 120, appeal: 60, denial: .21, w: 12, pr: .1 },
+  { name: "StateFund Workers Comp", type: "Workers Comp", filing: 180, appeal: 90, denial: .12, w: 6, pr: 0 },
+];
+const DENIALS = [
+  { code: "CO-16", label: "Missing / invalid claim info", cat: "fixable", w: 18 },
+  { code: "CO-197", label: "No prior authorization", cat: "auth", w: 14 },
+  { code: "CO-27", label: "Coverage terminated", cat: "eligibility", w: 10 },
+  { code: "CO-50", label: "Not medically necessary", cat: "clinical", w: 12 },
+  { code: "CO-4", label: "Modifier inconsistent with procedure", cat: "fixable", w: 13 },
+  { code: "CO-18", label: "Duplicate claim", cat: "duplicate", w: 9 },
+  { code: "CO-22", label: "Coordination of benefits", cat: "eligibility", w: 11 },
+  { code: "CO-29", label: "Timely filing limit expired", cat: "timely", w: 5 },
+  { code: "CO-11", label: "Diagnosis inconsistent with procedure", cat: "fixable", w: 8 },
+];
+const CPTS = [["99213", 135], ["99214", 195], ["99215", 265], ["93000", 60], ["80053", 48], ["71046", 95], ["97110", 72], ["20610", 180], ["45378", 980], ["73721", 1150], ["29881", 4200], ["27447", 18500]];
+const STATUSES = [["Submitted — no response", 40], ["Denied", 30], ["Partially paid", 15], ["Pending info request", 15]];
+
+const claims = [];
+for (let i = 0; i < 500; i++) {
+  const payer = wpick(PAYERS.map(p => [p, p.w]));
+  const [cpt, base] = pick(CPTS);
+  const units = cpt.startsWith("97") ? 1 + Math.floor(rnd() * 4) : 1;
+  const billed = Math.round(base * units * (0.9 + rnd() * 0.4) * 100) / 100;
+  const age = Math.max(3, Math.round(Math.pow(rnd(), 1.6) * 200));
+  const submitted = addDays(AS_OF, -age);
+  const dos = addDays(submitted, -(2 + Math.floor(rnd() * 12)));
+  let status = wpick(STATUSES);
+  let denial = null, balance = billed, payments = [], deadlineType, deadline;
+  if (status === "Denied") {
+    denial = wpick(DENIALS.map(d => [d, d.w]));
+    const deniedOn = addDays(submitted, 14 + Math.floor(rnd() * 25));
+    deadline = addDays(deniedOn > AS_OF ? AS_OF : deniedOn, payer.appeal); deadlineType = "Appeal";
+  } else {
+    deadline = addDays(dos, payer.filing); deadlineType = "Timely filing";
+  }
+  if (status === "Partially paid") {
+    const contract = billed * (0.55 + rnd() * 0.15);
+    const allowed = Math.round(contract * (0.7 + rnd() * 0.2) * 100) / 100;
+    const pr = Math.round(allowed * payer.pr * 100) / 100;
+    const paid = Math.round((allowed - pr) * 100) / 100;
+    const co = Math.round((billed - allowed) * 100) / 100;
+    const payDate = addDays(submitted, 18 + Math.floor(rnd() * 20));
+    const method = rnd() < .8 ? "EFT" : "Check";
+    payments.push({
+      date: payDate > AS_OF ? AS_OF : payDate, by: payer.name + " (primary)", method,
+      trace: (method === "EFT" ? "EFT" : "CHK") + (100000 + Math.floor(rnd() * 899999)),
+      icn: String(Math.floor(1e13 + rnd() * 8.9e13)), billed, allowed, paid, co, pr,
+      codes: "CO-45, PR-" + (payer.type === "Medicare" ? "2" : "3") + ", RARC N381",
+      file: "835_" + fmtD(payDate).replace(/-/g, "") + ".txt",
+    });
+    // underpayment: expected = contract allowed - pr
+    balance = Math.round((contract - allowed) * 100) / 100;
+  }
+  const lastTouch = rnd() < .25 ? Math.floor(rnd() * 3) : (rnd() < .5 ? null : 3 + Math.floor(rnd() * 40));
+  claims.push({
+    id: "CLM-" + (240001 + i), patient: "PT-" + String(Math.floor(rnd() * 9000) + 1000), payer, cpt, units, billed, balance,
+    status, denial, age, submitted, dos, deadline, deadlineType, daysLeft: Math.round((deadline - AS_OF) / DAY), payments, lastTouch,
+    provider: pick(["Dr. A. Rahman (demo)", "Dr. L. Chen (demo)", "Dr. S. Patel (demo)", "Dr. M. Okafor (demo)"]),
+  });
+}
+// closed history for denial-rate stats
+const history = PAYERS.map(p => { const n = Math.round(1500 * p.w / 100); let den = 0; for (let k = 0; k < n; k++) if (rnd() < p.denial) den++; return { payer: p, n, den }; });
+
+// ---------- scoring ----------
+const CAT_PTS = { fixable: 15, auth: 12, eligibility: 10, duplicate: 6, clinical: 9, timely: 3 };
+function score(c) {
+  const age = Math.min(c.age / 120, 1) * 30;
+  const bal = Math.max(0, Math.min(1, (Math.log10(Math.max(c.balance, 1)) - 1.5) / (Math.log10(20000) - 1.5))) * 25;
+  let dl; const d = c.daysLeft;
+  if (d < 0) dl = 0; else if (d <= 14) dl = 30; else if (d <= 30) dl = 24; else if (d <= 60) dl = 15; else if (d <= 90) dl = 8; else dl = 3;
+  const den = c.denial ? CAT_PTS[c.denial.cat] : (c.status === "Partially paid" ? 10 : c.status === "Pending info request" ? 9 : 6);
+  const snooze = c.lastTouch !== null && c.lastTouch < 3 ? -15 : 0;
+  const total = Math.max(0, Math.min(100, Math.round(age + bal + dl + den + snooze)));
+  return { age, bal, dl, den, snooze, total };
+}
+function band(s, c) {
+  if (c.daysLeft < 0) return { name: "Review", cls: "b-warning", icon: "⚠" };
+  if (s >= 70) return { name: "Critical", cls: "b-critical", icon: "▲" };
+  if (s >= 55) return { name: "High", cls: "b-serious", icon: "●" };
+  if (s >= 40) return { name: "Medium", cls: "b-warning", icon: "◆" };
+  return { name: "Low", cls: "b-good", icon: "▼" };
+}
+function action(c) {
+  if (c.daysLeft < 0) return "Send to write-off review";
+  if (c.denial) {
+    switch (c.denial.code) {
+      case "CO-16": case "CO-4": case "CO-11": return "Correct and resubmit claim";
+      case "CO-197": return "Request retro authorization";
+      case "CO-27": case "CO-22": return "Verify eligibility / COB";
+      case "CO-50": return "File appeal with medical records";
+      case "CO-18": return "Check original claim status";
+      case "CO-29": return "Appeal with proof of timely filing";
+    }
+  }
+  if (c.status === "Partially paid") return "Dispute underpayment";
+  if (c.status === "Pending info request") return "Send requested records";
+  return c.age > 30 ? "Call payer for claim status" : "Check status on payer portal";
+}
+claims.forEach(c => { c.s = score(c); c.band = band(c.s.total, c); c.action = action(c); });
+claims.sort((a, b) => b.s.total - a.s.total || b.balance - a.balance);
+claims.forEach((c, i) => c.rank = i + 1);
+
+// ---------- KPIs ----------
+const openAR = claims.reduce((s, c) => s + c.balance, 0);
+const recent = claims.filter(c => c.age <= 90).reduce((s, c) => s + c.billed, 0) / 90;
+const over90 = claims.filter(c => c.age > 90).reduce((s, c) => s + c.balance, 0);
+const urgent = claims.filter(c => c.daysLeft >= 0 && c.daysLeft <= 14).length;
+const totN = history.reduce((s, h) => s + h.n, 0) + claims.length;
+const totDen = history.reduce((s, h) => s + h.den, 0) + claims.filter(c => c.denial).length;
+const kpis = [
+  ["Open AR", money(openAR), claims.length + " open claims"],
+  ["Days in AR", (openAR / recent).toFixed(1), "open AR ÷ avg daily charges"],
+  ["AR over 90 days", (over90 / openAR * 100).toFixed(1) + "%", money(over90)],
+  ["Denial rate", (totDen / totN * 100).toFixed(1) + "%", totN.toLocaleString() + " adjudicated claims"],
+  ["Deadline ≤ 14 days", urgent, "claims to work this week"],
+  ["Critical priority", claims.filter(c => c.band.name === "Critical").length, "score 70+"],
+];
+document.getElementById("kpis").innerHTML = kpis.map(k => `<div class="card kpi"><div class="label">${k[0]}</div><div class="value">${k[1]}</div><div class="sub">${k[2]}</div></div>`).join("");
+
+// ---------- charts (single series → one hue) ----------
+function barChart(el, rows, { horizontal = false, fmt = money, unit = "" } = {}) {
+  const host = document.getElementById(el);
+  const W = 560, rowH = 30, padL = horizontal ? 170 : 44, padB = horizontal ? 10 : 28, padT = 10;
+  const max = Math.max(...rows.map(r => r.v)) * 1.1;
+  let svg = "";
+  if (horizontal) {
+    const H = padT + rows.length * rowH + padB, plotW = W - padL - 60;
+    rows.forEach((r, i) => {
+      const y = padT + i * rowH, w = Math.max(2, r.v / max * plotW);
+      svg += `<text x="${padL - 8}" y="${y + rowH / 2 + 4}" text-anchor="end" font-size="12" fill="var(--text-2)">${r.k}</text>`;
+      svg += `<path d="M${padL},${y + 6} h${w - 4} a4,4 0 0 1 4,4 v${rowH - 20} a4,4 0 0 1 -4,4 h${-(w - 4)} z" fill="var(--accent)" data-tip="${r.k}: ${fmt(r.v)}${r.extra ? " · " + r.extra : ""}"/>`;
+      svg += `<rect x="${padL}" y="${y}" width="${plotW + 60}" height="${rowH}" fill="transparent" data-tip="${r.k}: ${fmt(r.v)}${r.extra ? " · " + r.extra : ""}"/>`;
+      svg += `<text x="${padL + w + 6}" y="${y + rowH / 2 + 4}" font-size="12" fill="var(--text)">${fmt(r.v)}</text>`;
+    });
+    host.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="bar chart">${svg}</svg><div class="tip"></div>`;
+  } else {
+    const H = 230, plotH = H - padT - padB, plotW = W - padL - 10, bw = plotW / rows.length;
+    for (let t = 0; t <= 4; t++) {
+      const v = max / 4 * t, y = padT + plotH - v / max * plotH;
+      svg += `<line x1="${padL}" x2="${W - 10}" y1="${y}" y2="${y}" stroke="var(--grid)"/>`;
+      svg += `<text x="${padL - 6}" y="${y + 4}" text-anchor="end" font-size="11" fill="var(--text-3)">${v >= 1000 ? "$" + Math.round(v / 1000) + "k" : "$" + Math.round(v)}</text>`;
+    }
+    rows.forEach((r, i) => {
+      const h = Math.max(2, r.v / max * plotH), x = padL + i * bw + bw * .18, w = bw * .64, y = padT + plotH - h;
+      svg += `<path d="M${x},${padT + plotH} v${-(h - 4)} a4,4 0 0 1 4,-4 h${w - 8} a4,4 0 0 1 4,4 v${h - 4} z" fill="var(--accent)"/>`;
+      svg += `<rect x="${padL + i * bw}" y="${padT}" width="${bw}" height="${plotH}" fill="transparent" data-tip="${r.k} days: ${fmt(r.v)} · ${r.extra}"/>`;
+      svg += `<text x="${x + w / 2}" y="${y - 6}" text-anchor="middle" font-size="12" fill="var(--text)">${fmt(r.v)}</text>`;
+      svg += `<text x="${x + w / 2}" y="${H - 8}" text-anchor="middle" font-size="12" fill="var(--text-2)">${r.k}</text>`;
+    });
+    host.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="bar chart">${svg}</svg><div class="tip"></div>`;
+  }
+  const tip = host.querySelector(".tip");
+  host.querySelectorAll("[data-tip]").forEach(n => {
+    n.addEventListener("mousemove", e => { const b = host.getBoundingClientRect(); tip.textContent = n.dataset.tip; tip.style.left = (e.clientX - b.left) + "px"; tip.style.top = (e.clientY - b.top) + "px"; tip.style.opacity = 1; });
+    n.addEventListener("mouseleave", () => tip.style.opacity = 0);
+  });
+}
+function tableHTML(head, rows) { return `<table style="margin-top:8px"><thead><tr>${head.map((h, i) => `<th class="${i ? "num" : ""}">${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td class="${i ? "num" : ""}">${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`; }
+
+const buckets = [["0–30", 0, 30], ["31–60", 31, 60], ["61–90", 61, 90], ["91–120", 91, 120], ["120+", 121, 1e9]].map(([k, a, b]) => {
+  const cs = claims.filter(c => c.age >= a && c.age <= b); return { k, v: cs.reduce((s, c) => s + c.balance, 0), extra: cs.length + " claims" };
+});
+barChart("chart-aging", buckets);
+document.getElementById("table-aging").innerHTML = tableHTML(["Age (days)", "Claims", "Balance"], buckets.map(b => [b.k, b.extra.split(" ")[0], money(b.v)]));
+
+const dr = history.map(h => { const op = claims.filter(c => c.payer === h.payer); const n = h.n + op.length, d = h.den + op.filter(c => c.denial).length; return { k: h.payer.name, v: d / n * 100, extra: d + " of " + n + " denied" }; }).sort((a, b) => b.v - a.v);
+barChart("chart-denial", dr, { horizontal: true, fmt: v => v.toFixed(1) + "%" });
+document.getElementById("table-denial").innerHTML = tableHTML(["Payer", "Denied / total", "Rate"], dr.map(r => [r.k, r.extra.replace(" denied", ""), r.v.toFixed(1) + "%"]));
+
+const rs = DENIALS.map(d => { const cs = claims.filter(c => c.denial === d); return { k: d.code + " " + d.label, v: cs.reduce((s, c) => s + c.balance, 0), extra: cs.length + " claims", n: cs.length }; }).filter(r => r.n).sort((a, b) => b.v - a.v).slice(0, 7);
+rs.forEach(r => { if (r.k.length > 26) r.k = r.k.slice(0, 25) + "…"; });
+barChart("chart-reasons", rs, { horizontal: true });
+document.getElementById("table-reasons").innerHTML = tableHTML(["Reason", "Claims", "Balance"], rs.map(r => [r.k, r.n, money(r.v)]));
+document.querySelectorAll(".toggle").forEach(b => b.addEventListener("click", () => { const t = document.getElementById("table-" + b.dataset.table); t.hidden = !t.hidden; b.textContent = t.hidden ? "Show as table" : "Hide table"; }));
+
+// ---------- worklist ----------
+const SEG = ["#257de0", "#f47230", "#00b894", "#6a4ce2"];
+const fP = document.getElementById("f-payer"), fS = document.getElementById("f-status"), fB = document.getElementById("f-band"), fQ = document.getElementById("f-q");
+PAYERS.forEach(p => fP.insertAdjacentHTML("beforeend", `<option>${p.name}</option>`));
+STATUSES.forEach(s => fS.insertAdjacentHTML("beforeend", `<option>${s[0]}</option>`));
+function dlBadge(c) {
+  const d = c.daysLeft;
+  if (d < 0) return `<span class="badge b-warning">⚠ passed</span>`;
+  const cls = d <= 14 ? "b-critical" : d <= 30 ? "b-serious" : d <= 60 ? "b-warning" : "b-good";
+  return `<span class="badge ${cls}">${d}d</span> <span class="muted">${c.deadlineType === "Appeal" ? "appeal" : "filing"}</span>`;
+}
+function renderWorklist() {
+  const q = fQ.value.trim().toLowerCase();
+  const rows = claims.filter(c => (!fP.value || c.payer.name === fP.value) && (!fS.value || c.status === fS.value) && (!fB.value || c.band.name === fB.value) && (!q || c.id.toLowerCase().includes(q) || c.cpt.includes(q)));
+  document.getElementById("f-count").textContent = rows.length + " claims";
+  document.querySelector("#worklist tbody").innerHTML = rows.slice(0, 200).map(c => {
+    const s = c.s, parts = [s.age, s.bal, s.dl, s.den];
+    return `<tr class="click" data-id="${c.id}"><td>${c.rank}</td><td><b>${c.id}</b><br><span class="muted">CPT ${c.cpt}</span></td><td>${c.payer.name}</td><td>${c.status}${c.denial ? `<br><span class="muted">${c.denial.code}</span>` : ""}</td><td class="num">${c.age}</td><td class="num">${money(c.balance)}</td><td>${dlBadge(c)}</td>
+    <td><div style="display:flex;align-items:center;gap:8px"><b style="min-width:22px">${s.total}</b><div class="scorebar" title="age ${s.age.toFixed(0)} · balance ${s.bal.toFixed(0)} · deadline ${s.dl} · denial ${s.den}${s.snooze ? " · snoozed −15" : ""}">${parts.map((p, i) => `<span style="width:${p}%;background:${SEG[i]};margin-right:1px"></span>`).join("")}</div></div><span class="badge ${c.band.cls}" style="margin-top:4px">${c.band.icon} ${c.band.name}</span>${s.snooze ? ` <span class="muted">snoozed</span>` : ""}</td>
+    <td>${c.action}</td></tr>`;
+  }).join("") || `<tr><td colspan="9" class="empty">No claims match these filters.</td></tr>`;
+}
+[fP, fS, fB].forEach(e => e.addEventListener("change", renderWorklist)); fQ.addEventListener("input", renderWorklist);
+renderWorklist();
+document.querySelector("#worklist tbody").addEventListener("click", e => { const tr = e.target.closest("tr[data-id]"); if (tr) { showDetail(tr.dataset.id); go("detail"); } });
+
+// ---------- detail ----------
+function script(c) {
+  const lines = [`Hi, this is [your name] calling from [practice] about a claim for provider ${c.provider.replace(" (demo)", "")}.`,
+    `Claim ${c.id}, date of service ${fmtD(c.dos)}, CPT ${c.cpt}, billed ${money2(c.billed)}.`];
+  if (c.denial) lines.push(`It was denied with ${c.denial.code} (${c.denial.label.toLowerCase()}). Can you confirm exactly what is needed to reprocess it?`, `What is the ${c.deadlineType.toLowerCase()} deadline on your side? I have ${fmtD(c.deadline)}.`);
+  else if (c.status === "Partially paid") lines.push(`You paid ${money2(c.payments[0].paid)} on an allowed amount of ${money2(c.payments[0].allowed)}, which is below our contracted rate. I'd like to open a payment dispute / reprocessing request.`);
+  else if (c.status === "Pending info request") lines.push(`We received a request for more information. Can you confirm which documents are outstanding and the fax or portal to send them to?`);
+  else lines.push(`We haven't received a response since ${fmtD(c.submitted)}. Can you confirm the claim is on file and give me its current status?`);
+  lines.push(`Could I get a call reference number and your name, please?`);
+  return lines.join("\n\n");
+}
+function showDetail(id) {
+  const c = claims.find(x => x.id === id), s = c.s;
+  const rows = [["Claim age", s.age, 30, `${c.age} days since submission`], ["Balance", s.bal, 25, `${money2(c.balance)} outstanding (log-scaled)`], ["Deadline", s.dl, 30, c.daysLeft < 0 ? "deadline passed" : `${c.daysLeft} days to ${c.deadlineType.toLowerCase()} limit`], ["Denial / status type", s.den, 15, c.denial ? `${c.denial.code} — ${c.denial.cat}` : c.status]];
+  const pay = c.payments.length ? `<div class="tablewrap" style="max-height:none"><table><thead><tr><th>Payment date</th><th>Paid by</th><th>Method / trace #</th><th class="num">Billed</th><th class="num">Allowed</th><th class="num">CO adj.</th><th class="num">Patient resp.</th><th class="num">Paid</th></tr></thead><tbody>${c.payments.map(p => `<tr><td>${fmtD(p.date)}</td><td>${p.by}</td><td>${p.method} · ${p.trace}</td><td class="num">${money2(p.billed)}</td><td class="num">${money2(p.allowed)}</td><td class="num">${money2(p.co)}</td><td class="num">${money2(p.pr)}</td><td class="num"><b>${money2(p.paid)}</b></td></tr><tr><td colspan="8" class="muted">ICN ${p.icn} · codes ${p.codes} · ${p.file} · balances: billed = paid + CO + PR ✓</td></tr>`).join("")}</tbody></table></div><p class="muted">Underpayment still owed by payer: <b>${money2(c.balance)}</b></p>` : `<p class="muted">No payments posted yet. When an ERA/835 arrives, its lines are stored here and the database checks they balance before the claim can be marked paid.</p>`;
+  document.getElementById("detail").innerHTML = `
+  <div class="card"><div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:start">
+    <div><div class="eyebrow">Rank #${c.rank} of ${claims.length}</div><h2 style="font-size:22px">${c.id}</h2><div class="muted">${c.payer.name} · ${c.status}${c.denial ? " · " + c.denial.code + " " + c.denial.label : ""}</div></div>
+    <div style="text-align:right"><div style="font-size:34px;font-weight:700">${s.total}<span class="muted" style="font-size:14px"> / 100</span></div><span class="badge ${c.band.cls}">${c.band.icon} ${c.band.name}</span></div></div></div>
+  <div class="grid two" style="margin-top:14px">
+    <div class="card breakdown"><h3>Why this score</h3><p class="muted" style="margin-top:0">Every point traces back to a field on the claim.</p>
+      ${rows.map(r => `<div class="row"><div>${r[0]}<div class="muted" style="font-size:11.5px">${r[3]}</div></div><div class="track"><div class="fill" style="width:${r[1] / r[2] * 100}%"></div></div><div class="num" style="text-align:right">${r[1].toFixed(0)} / ${r[2]}</div></div>`).join("")}
+      ${s.snooze ? `<div class="row"><div>Recently worked<div class="muted" style="font-size:11.5px">touched ${c.lastTouch}d ago</div></div><div class="track"><div class="fill neg" style="width:100%"></div></div><div style="text-align:right">−15</div></div>` : ""}
+    </div>
+    <div class="card"><h3>Claim facts</h3><dl class="kv" style="margin-top:8px">
+      <dt>Patient (demo ID)</dt><dd>${c.patient}</dd><dt>Provider</dt><dd>${c.provider}</dd><dt>Date of service</dt><dd>${fmtD(c.dos)}</dd><dt>Submitted</dt><dd>${fmtD(c.submitted)}</dd>
+      <dt>CPT × units</dt><dd>${c.cpt} × ${c.units}</dd><dt>Billed</dt><dd>${money2(c.billed)}</dd><dt>Balance</dt><dd>${money2(c.balance)}</dd>
+      <dt>${c.deadlineType} limit</dt><dd>${fmtD(c.deadline)} ${dlBadge(c)}</dd><dt>Last worked</dt><dd>${c.lastTouch === null ? "never" : c.lastTouch + " days ago"}</dd></dl></div>
+  </div>
+  <div class="card" style="margin-top:14px"><h3>ERA / 835 payment detail</h3>${pay}</div>
+  <div class="grid two" style="margin-top:14px">
+    <div class="card"><h3>Suggested next action</h3><p style="font-size:17px;font-weight:600;margin:6px 0">${c.action}</p><p class="muted">Chosen from a fixed list of 11 allowed actions. In this static demo the rules engine picks it; in the full version an LLM picks it and the rules are the fallback.</p>
+      <button class="btn ghost" id="logcall">Log call &amp; snooze 3 days</button> <span class="muted" id="logged"></span></div>
+    <div class="card"><h3>Payer-call script</h3><div class="script">${script(c)}</div></div>
+  </div>`;
+  document.getElementById("logcall").onclick = () => { c.lastTouch = 0; c.s = score(c); c.band = band(c.s.total, c); document.getElementById("logged").textContent = `Logged. New score ${c.s.total} — it drops down the worklist until it's due again.`; claims.sort((a, b) => b.s.total - a.s.total || b.balance - a.balance); claims.forEach((x, i) => x.rank = i + 1); renderWorklist(); };
+}
+
+// ---------- tabs ----------
+function go(name) {
+  document.querySelectorAll("nav.tabs button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === name));
+  document.querySelectorAll("section.tab").forEach(s => s.classList.toggle("active", s.id === "tab-" + name));
+  window.scrollTo({ top: document.querySelector("nav.tabs").offsetTop - 10, behavior: "smooth" });
+}
+document.querySelectorAll("nav.tabs button").forEach(b => b.addEventListener("click", () => go(b.dataset.tab)));
+document.getElementById("toWork").onclick = () => go("worklist");
+
+// ---------- pipeline replay ----------
+const logEl = document.getElementById("log");
+const den = claims.filter(c => c.denial).length, pp = claims.filter(c => c.payments.length);
+const steps = [
+  [`[02:00:01] ingest   loading claims batch (837) ... ${claims.length} open claims`, `[02:00:03] ingest   loading remittances (835) ... ${pp.length} payment lines`, `[02:00:04] ingest   COMMIT ok`],
+  [`[02:00:04] validate paid claims without payment line ... 0`, `[02:00:05] validate 835 balance check (billed = paid + CO + PR + OA) ... ${pp.length}/${pp.length} ✓`],
+  [`[02:00:06] sql      open AR = ${money(openAR)}`, `[02:00:06] sql      days in AR = ${(openAR / recent).toFixed(1)}`, `[02:00:07] sql      AR > 90 days = ${(over90 / openAR * 100).toFixed(1)}%`, `[02:00:07] sql      ${den} denied claims, top reason ${rs[0].k}`],
+  [`[02:00:08] score    scored ${claims.length} claims`, `[02:00:08] score    critical=${claims.filter(c => c.band.name === "Critical").length} high=${claims.filter(c => c.band.name === "High").length} snoozed=${claims.filter(c => c.s.snooze).length}`],
+  [`[02:00:09] suggest  top 25 claims → LLM (de-identified payload)`, `[02:00:12] suggest  25/25 actions in allowed list, 0 unknown $ amounts`, `[02:00:12] suggest  fallback rules used: 0`],
+  [`[02:00:13] deliver  worklist published to dashboard`, `[02:00:13] deliver  #1 ${claims[0].id} score ${claims[0].s.total} → ${claims[0].action}`, `[02:00:13] done ✓  total 12.4s`],
+];
+document.getElementById("run").onclick = async (ev) => {
+  ev.target.disabled = true; logEl.textContent = "$ ar-demo run --as-of 2026-11-01\n";
+  const cards = document.querySelectorAll(".step"); cards.forEach(c => c.classList.remove("done", "running"));
+  for (let i = 0; i < steps.length; i++) {
+    cards[i].classList.add("running");
+    for (const l of steps[i]) { await new Promise(r => setTimeout(r, 380)); logEl.textContent += l + "\n"; logEl.scrollTop = 1e9; }
+    cards[i].classList.remove("running"); cards[i].classList.add("done");
+  }
+  ev.target.disabled = false; ev.target.textContent = "↻ Run again";
+};
+})();
+</script>
+</body>
+</html>
