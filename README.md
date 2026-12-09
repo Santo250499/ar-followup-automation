@@ -3,6 +3,10 @@
 > **Personal portfolio demo. Synthetic data only.** No real patients, payers or PHI.
 
 **Live demo:** https://nts-ar-followup-demo.vercel.app
+**Walkthrough video (84 s, captions, no sound):** [watch on the portfolio](https://tanvirmannan.vercel.app/projects/ar-followup-automation#screenshots) · [download MP4](media/walkthrough.mp4)
+
+[![AR Follow-up Automation walkthrough](media/walkthrough-poster.jpg)](https://tanvirmannan.vercel.app/projects/ar-followup-automation#screenshots)
+
 **Also on:** [NTS AI Lab](https://ntsailab.com/demos/ar-followup-automation) · [Portfolio case study](https://tanvirmannan.vercel.app/projects/ar-followup-automation)
 
 ## The problem
@@ -41,6 +45,8 @@ Claims past their deadline are sent to write-off review instead of being ranked.
 - Nothing is sent to a payer automatically.
 
 ## What's in this repository
+
+`media/` holds the walkthrough video and its poster image.
 
 `index.html` is the web demo: one self-contained page that generates 500 synthetic claims in the browser (fixed seed, as-of 1 Nov 2026) and rebuilds the dashboard with the same scoring and next-action rules as the full project. Open it in any browser — no build step, no keys.
 
